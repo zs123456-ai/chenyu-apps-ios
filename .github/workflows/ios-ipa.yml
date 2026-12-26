@@ -1,10 +1,15 @@
-# 在 GitHub 的 macOS runner 上编译并产出未签名 IPA
-# 用法：
-#   1. 把本目录（ios/）的内容作为仓库根目录推到 GitHub
-#   2. 打开仓库 Actions → Build iOS IPA → Run workflow
-#   3. 跑完在 Artifacts 里下载 ChenYuApps-unsigned-ipa（内含 ChenYuApps-unsigned.ipa）
-# 说明：未签名的 IPA 不能直接装到 iPhone，需要用 Sideloadly / AltStore 用自己的 Apple ID 重签，
-#       或在 Mac 上用 Xcode 重新 Archive + 签名。要自动签名，就把证书与描述文件放进 Secrets 并改这一步。
+# 在 GitHub 的 macOS runner 上编译并产出 IPA
+#
+# 两种模式，靠 Secrets 自动切换：
+#   1) 只有 P12 + 描述文件（没有密码）→ 产出「未签名 IPA」，需用 Sideloadly/AltStore 重签
+#   2) 额外提供 SIGNING_P12_PASSWORD        → 产出「企业签名 IPA」，可直接安装
+#
+# Secrets 列表：
+#   SIGNING_P12_BASE64            base64 -w0 xxx.p12
+#   SIGNING_P12_PASSWORD          p12 的密码
+#   PROVISIONING_PROFILE_BASE64   base64 -w0 xxx.mobileprovision
+#
+# 产物：Actions → 本次运行 → Artifacts → ChenYuApps-ipa
 
 name: Build iOS IPA
 
@@ -17,6 +22,9 @@ jobs:
   build:
     runs-on: macos-latest
 
+    env:
+      SIGNING_READY: ${{ secrets.SIGNING_P12_PASSWORD != '' && secrets.SIGNING_P12_BASE64 != '' && secrets.PROVISIONING_PROFILE_BASE64 != '' }}
+
     steps:
       - uses: actions/checkout@v4
 
@@ -26,8 +34,84 @@ jobs:
       - name: 生成 Xcode 工程
         run: xcodegen generate
 
-      - name: 编译（关闭签名）
+      - name: 导入证书与描述文件
+        if: env.SIGNING_READY == 'true'
+        env:
+          P12_BASE64: ${{ secrets.SIGNING_P12_BASE64 }}
+          P12_PASSWORD: ${{ secrets.SIGNING_P12_PASSWORD }}
+          PROFILE_BASE64: ${{ secrets.PROVISIONING_PROFILE_BASE64 }}
         run: |
+          set -euo pipefail
+
+          KEYCHAIN="$RUNNER_TEMP/signing.keychain-db"
+          KEYCHAIN_PASS="$(openssl rand -hex 12)"
+          security create-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN"
+          security set-keychain-settings -lut 1800 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN"
+
+          echo "$P12_BASE64" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security import "$RUNNER_TEMP/cert.p12" -k "$KEYCHAIN" -P "$P12_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASS" "$KEYCHAIN" > /dev/null
+          security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
+
+          PROFILE_DIR="$HOME/Library/MobileDevice/Provisioning Profiles"
+          mkdir -p "$PROFILE_DIR"
+          echo "$PROFILE_BASE64" | base64 --decode > "$RUNNER_TEMP/profile.mobileprovision"
+          security cms -D -i "$RUNNER_TEMP/profile.mobileprovision" > "$RUNNER_TEMP/profile.plist"
+
+          UUID=$(/usr/libexec/PlistBuddy -c "Print :UUID" "$RUNNER_TEMP/profile.plist")
+          cp "$RUNNER_TEMP/profile.mobileprovision" "$PROFILE_DIR/$UUID.mobileprovision"
+
+          echo "PROFILE_NAME=$(/usr/libexec/PlistBuddy -c 'Print :Name' "$RUNNER_TEMP/profile.plist")" >> "$GITHUB_ENV"
+          echo "TEAM_ID=$(/usr/libexec/PlistBuddy -c 'Print :TeamIdentifier:0' "$RUNNER_TEMP/profile.plist")" >> "$GITHUB_ENV"
+
+          security find-identity -v -p codesigning
+
+      - name: Archive 并导出签名 IPA（企业分发）
+        if: env.SIGNING_READY == 'true'
+        run: |
+          set -euo pipefail
+
+          xcodebuild archive \
+            -project ChenYuApps.xcodeproj \
+            -scheme ChenYuApps \
+            -configuration Release \
+            -sdk iphoneos \
+            -archivePath build/ChenYuApps.xcarchive \
+            DEVELOPMENT_TEAM="$TEAM_ID" \
+            CODE_SIGN_STYLE=Manual \
+            PROVISIONING_PROFILE_SPECIFIER="$PROFILE_NAME"
+
+          cat > ExportOptions-enterprise.plist <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>method</key><string>enterprise</string>
+            <key>signingStyle</key><string>manual</string>
+            <key>stripSwiftSymbols</key><true/>
+            <key>teamID</key><string>$TEAM_ID</string>
+            <key>provisioningProfiles</key>
+            <dict>
+              <key>design.chenyu.apps</key><string>$PROFILE_NAME</string>
+            </dict>
+          </dict>
+          </plist>
+          PLIST
+
+          xcodebuild -exportArchive \
+            -archivePath build/ChenYuApps.xcarchive \
+            -exportPath out/signed \
+            -exportOptionsPlist ExportOptions-enterprise.plist
+
+          ls -lh out/signed
+          codesign -dv --verbose=2 out/signed/ChenYuApps.ipa 2>&1 | head -5 || true
+
+      - name: 编译未签名版本（未配置签名密码时）
+        if: env.SIGNING_READY != 'true'
+        run: |
+          set -euo pipefail
+
           xcodebuild \
             -project ChenYuApps.xcodeproj \
             -scheme ChenYuApps \
@@ -39,8 +123,6 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             build
 
-      - name: 组装成 IPA
-        run: |
           mkdir -p out/Payload
           cp -R build/Build/Products/Release-iphoneos/ChenYuApps.app out/Payload/
           test -f out/Payload/ChenYuApps.app/ChenYuApps
@@ -52,6 +134,8 @@ jobs:
       - name: 上传产物
         uses: actions/upload-artifact@v4
         with:
-          name: ChenYuApps-unsigned-ipa
-          path: ChenYuApps-unsigned.ipa
+          name: ChenYuApps-ipa
+          path: |
+            out/signed/*.ipa
+            ChenYuApps-unsigned.ipa
           if-no-files-found: error
