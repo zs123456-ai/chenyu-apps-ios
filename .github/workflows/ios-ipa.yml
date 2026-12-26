@@ -1,0 +1,53 @@
+# 在 GitHub 的 macOS runner 上编译并产出未签名 IPA
+# 用法：
+#   1. 把本目录（ios/）的内容作为仓库根目录推到 GitHub
+#   2. 打开仓库 Actions → Build iOS IPA → Run workflow
+#   3. 跑完在 Artifacts 里下载 ChenYuApps-unsigned-ipa（内含 ChenYuApps-unsigned.ipa）
+# 说明：未签名的 IPA 不能直接装到 iPhone，需要用 Sideloadly / AltStore 用自己的 Apple ID 重签，
+#       或在 Mac 上用 Xcode 重新 Archive + 签名。要自动签名，就把证书与描述文件放进 Secrets 并改这一步。
+
+name: Build iOS IPA
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-14
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 安装 XcodeGen
+        run: brew install xcodegen
+
+      - name: 生成 Xcode 工程
+        run: xcodegen generate
+
+      - name: 编译（关闭签名）
+        run: |
+          xcodebuild \
+            -project ChenYuApps.xcodeproj \
+            -scheme ChenYuApps \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+
+      - name: 组装成 IPA
+        run: |
+          mkdir -p out/Payload
+          cp -R build/Build/Products/Release-iphoneos/ChenYuApps.app out/Payload/
+          cd out
+          zip -qry ../ChenYuApps-unsigned.ipa Payload
+
+      - name: 上传产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: ChenYuApps-unsigned-ipa
+          path: ChenYuApps-unsigned.ipa
