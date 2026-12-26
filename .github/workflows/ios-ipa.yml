@@ -43,11 +43,15 @@ jobs:
         run: |
           mkdir -p out/Payload
           cp -R build/Build/Products/Release-iphoneos/ChenYuApps.app out/Payload/
+          test -f out/Payload/ChenYuApps.app/ChenYuApps
+          test -f out/Payload/ChenYuApps.app/Info.plist
           cd out
           zip -qry ../ChenYuApps-unsigned.ipa Payload
+          echo "ipa 大小：$(du -h ../ChenYuApps-unsigned.ipa | cut -f1)"
 
       - name: 上传产物
         uses: actions/upload-artifact@v4
         with:
           name: ChenYuApps-unsigned-ipa
           path: ChenYuApps-unsigned.ipa
+          if-no-files-found: error
