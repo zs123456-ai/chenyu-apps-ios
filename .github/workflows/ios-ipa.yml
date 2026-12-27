@@ -20,7 +20,8 @@ on:
 
 jobs:
   build:
-    runs-on: macos-latest
+    # arm64 hosted runner 近期长期排队（多次出现 job 未被分配直接失败），改用 Intel 机器
+    runs-on: macos-15-intel
 
     env:
       SIGNING_READY: ${{ secrets.SIGNING_P12_PASSWORD != '' && secrets.SIGNING_P12_BASE64 != '' && secrets.PROVISIONING_PROFILE_BASE64 != '' }}
