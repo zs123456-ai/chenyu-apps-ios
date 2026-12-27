@@ -182,7 +182,7 @@ struct AlbumView: View {
         } label: {
             Color.clear
                 .aspectRatio(1, contentMode: .fit)
-                .overlay { fill(photo) }
+                .overlay { fill(photo, thumbnail: true) }
                 .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                 .overlay(alignment: .bottomLeading) {
                     Text(photo.place)
@@ -197,8 +197,9 @@ struct AlbumView: View {
     }
 
     @ViewBuilder
-    private func fill(_ photo: AlbumPhoto) -> some View {
-        if let name = photo.fileName, let image = store.image(named: name) {
+    private func fill(_ photo: AlbumPhoto, thumbnail: Bool = false) -> some View {
+        if let name = photo.fileName,
+           let image = thumbnail ? store.thumbnail(named: name) : store.image(named: name) {
             Image(uiImage: image)
                 .resizable()
                 .scaledToFill()
@@ -253,7 +254,7 @@ struct AlbumView: View {
 
         for item in items {
             guard let data = try? await item.loadTransferable(type: Data.self) else { continue }
-            if store.addImage(data: data) {
+            if await store.addImage(data: data) {
                 added += 1
             }
         }

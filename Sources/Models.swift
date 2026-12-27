@@ -165,35 +165,63 @@ final class AlbumStore: ObservableObject {
     }
 
     /// 从系统相册选中的图片写入沙盒，返回是否成功
+    /// 解码与缩放放在后台线程，避免一次导入 9 张大图时卡住界面
+    @MainActor
     @discardableResult
-    func addImage(data: Data, place: String = "新照片") -> Bool {
-        guard let image = UIImage(data: data) else { return false }
-        let resized = image.downscaled(maxDimension: 1600)
-        guard let jpeg = resized.jpegData(compressionQuality: 0.82) else { return false }
-        guard let directory = Self.photosDirectory else { return false }
-
+    func addImage(data: Data, place: String = "新照片") async -> Bool {
         let name = UUID().uuidString + ".jpg"
-        let url = directory.appendingPathComponent(name)
+        let encoded = await Task.detached(priority: .userInitiated) {
+            Self.encode(data: data, name: name)
+        }.value
+        guard let encoded, let directory = Self.photosDirectory else { return false }
+
         do {
-            try jpeg.write(to: url, options: .atomic)
+            try encoded.jpeg.write(to: directory.appendingPathComponent(encoded.name), options: .atomic)
+            try encoded.thumb.write(to: directory.appendingPathComponent(Self.thumbName(for: encoded.name)), options: .atomic)
         } catch {
             return false
         }
 
-        imageCache[name] = resized
-        photos.append(AlbumPhoto(tone: 0, place: place, date: Date(), fileName: name))
+        if let preview = UIImage(contentsOfFile: directory.appendingPathComponent(encoded.name).path) {
+            fullImageCache.setObject(preview, forKey: encoded.name as NSString)
+        }
+        if let small = UIImage(contentsOfFile: directory.appendingPathComponent(Self.thumbName(for: encoded.name)).path) {
+            thumbCache.setObject(small, forKey: encoded.name as NSString)
+        }
+
+        photos.append(AlbumPhoto(tone: 0, place: place, date: Date(), fileName: encoded.name))
         persist()
         return true
     }
 
-    /// 读取沙盒里的照片，带内存缓存
+    /// 读取沙盒里的原图，带自动回收的内存缓存
     func image(named name: String) -> UIImage? {
-        if let hit = imageCache[name] { return hit }
+        if let hit = fullImageCache.object(forKey: name as NSString) { return hit }
         guard let directory = Self.photosDirectory else { return nil }
         let url = directory.appendingPathComponent(name)
         guard let image = UIImage(contentsOfFile: url.path) else { return nil }
-        imageCache[name] = image
+        fullImageCache.setObject(image, forKey: name as NSString)
         return image
+    }
+
+    /// 网格用的小图：优先读 <name>_thumb.jpg，老数据没有就现生成并落盘
+    func thumbnail(named name: String) -> UIImage? {
+        if let hit = thumbCache.object(forKey: name as NSString) { return hit }
+        guard let directory = Self.photosDirectory else { return nil }
+
+        let thumbURL = directory.appendingPathComponent(Self.thumbName(for: name))
+        if let data = try? Data(contentsOf: thumbURL), let image = UIImage(data: data) {
+            thumbCache.setObject(image, forKey: name as NSString)
+            return image
+        }
+
+        guard let full = image(named: name) else { return nil }
+        let small = full.downscaled(maxDimension: Self.thumbDimension)
+        if let jpeg = small.jpegData(compressionQuality: 0.7) {
+            try? jpeg.write(to: thumbURL, options: .atomic)
+        }
+        thumbCache.setObject(small, forKey: name as NSString)
+        return small
     }
 
     /// 上传前取原始 JPEG 数据
@@ -225,7 +253,7 @@ final class AlbumStore: ObservableObject {
             return false
         }
 
-        imageCache[name] = resized
+        imageCacheSet(name: name, full: resized, directory: directory)
         let identifier = UUID(uuidString: id) ?? UUID()
         photos.append(
             AlbumPhoto(
@@ -243,16 +271,61 @@ final class AlbumStore: ObservableObject {
 
     func remove(_ photo: AlbumPhoto) {
         if let name = photo.fileName {
-            imageCache.removeValue(forKey: name)
+            fullImageCache.removeObject(forKey: name as NSString)
+            thumbCache.removeObject(forKey: name as NSString)
             if let directory = Self.photosDirectory {
                 try? FileManager.default.removeItem(at: directory.appendingPathComponent(name))
+                try? FileManager.default.removeItem(at: directory.appendingPathComponent(Self.thumbName(for: name)))
             }
         }
         photos.removeAll { $0.id == photo.id }
         persist()
     }
 
-    private var imageCache: [String: UIImage] = [:]
+    private let fullImageCache: NSCache<NSString, UIImage> = {
+        let cache = NSCache<NSString, UIImage>()
+        cache.countLimit = 40
+        return cache
+    }()
+
+    private let thumbCache: NSCache<NSString, UIImage> = {
+        let cache = NSCache<NSString, UIImage>()
+        cache.countLimit = 400
+        return cache
+    }()
+
+    private static let thumbDimension: CGFloat = 400
+    private static let thumbSuffix = "_thumb.jpg"
+
+    private static func thumbName(for name: String) -> String {
+        (name as NSString).deletingPathExtension + thumbSuffix
+    }
+
+    /// 把原图与缩略图同时放进缓存，并落盘缩略图
+    private func imageCacheSet(name: String, full: UIImage, directory: URL) {
+        fullImageCache.setObject(full, forKey: name as NSString)
+        let small = full.downscaled(maxDimension: Self.thumbDimension)
+        thumbCache.setObject(small, forKey: name as NSString)
+        if let jpeg = small.jpegData(compressionQuality: 0.7) {
+            try? jpeg.write(to: directory.appendingPathComponent(Self.thumbName(for: name)), options: .atomic)
+        }
+    }
+
+    /// 后台线程完成解码、缩放与 JPEG 编码
+    private struct EncodedPhoto {
+        let name: String
+        let jpeg: Data
+        let thumb: Data
+    }
+
+    private static func encode(data: Data, name: String) -> EncodedPhoto? {
+        guard let image = UIImage(data: data) else { return nil }
+        let full = image.downscaled(maxDimension: 1600)
+        guard let jpeg = full.jpegData(compressionQuality: 0.82) else { return nil }
+        let small = full.downscaled(maxDimension: thumbDimension)
+        guard let thumb = small.jpegData(compressionQuality: 0.7) else { return nil }
+        return EncodedPhoto(name: name, jpeg: jpeg, thumb: thumb)
+    }
 
     private static var photosDirectory: URL? {
         let fileManager = FileManager.default
