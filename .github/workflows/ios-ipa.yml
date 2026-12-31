@@ -29,8 +29,22 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: 安装 XcodeGen
-        run: brew install xcodegen
+      - name: 安装 XcodeGen（官方预编译包，不依赖 Homebrew bottle）
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          if curl -fsSL --retry 3 -o xcodegen.zip https://github.com/yonaskolb/XcodeGen/releases/latest/download/xcodegen.zip; then
+            unzip -q -o xcodegen.zip
+            BIN=$(find . -maxdepth 3 -type f -name xcodegen | head -1)
+            test -n "$BIN"
+            chmod +x "$BIN"
+            sudo mkdir -p /usr/local/bin
+            sudo cp "$BIN" /usr/local/bin/xcodegen
+          else
+            echo "预编译包下载失败，回落到 Homebrew"
+            brew install xcodegen
+          fi
+          xcodegen --version
 
       - name: 生成 Xcode 工程
         run: xcodegen generate
