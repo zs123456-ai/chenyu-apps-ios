@@ -16,6 +16,9 @@ struct TideView: View {
             VStack(alignment: .leading, spacing: 22) {
                 summary
                 entry
+                if !store.monthTransactions.isEmpty {
+                    breakdown
+                }
                 ledger
                 goal
             }
@@ -229,6 +232,63 @@ struct TideView: View {
         amountText = ""
         note = ""
         amountFocused = false
+    }
+
+    // MARK: 分类占比
+
+    private var breakdown: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                SectionLabel("分类占比")
+                Spacer()
+                Text(store.monthTitle)
+                    .font(.mono(10.5))
+                    .foregroundStyle(Brand.muted)
+            }
+
+            CardBox {
+                VStack(spacing: 13) {
+                    ForEach(store.categoryBreakdown) { item in
+                        HStack(spacing: 10) {
+                            Circle()
+                                .fill(categoryColor(item.name))
+                                .frame(width: 7, height: 7)
+
+                            Text(item.name)
+                                .font(.system(size: 13))
+                                .foregroundStyle(Brand.ink2)
+                                .frame(width: 36, alignment: .leading)
+
+                            GeometryReader { proxy in
+                                ZStack(alignment: .leading) {
+                                    Capsule()
+                                        .fill(Brand.rule.opacity(0.55))
+                                    Capsule()
+                                        .fill(categoryColor(item.name))
+                                        .frame(width: max(3, proxy.size.width * ratio(item.total)))
+                                }
+                            }
+                            .frame(height: 6)
+
+                            Text("\(Int((ratio(item.total) * 100).rounded()))%")
+                                .font(.mono(10))
+                                .foregroundStyle(Brand.muted)
+                                .frame(width: 32, alignment: .trailing)
+
+                            Text(money(item.total, decimals: false))
+                                .font(.mono(10.5))
+                                .foregroundStyle(Brand.ink2)
+                                .frame(width: 64, alignment: .trailing)
+                        }
+                        .accessibilityElement(children: .combine)
+                    }
+                }
+            }
+        }
+    }
+
+    private func ratio(_ value: Double) -> Double {
+        store.monthTotal > 0 ? value / store.monthTotal : 0
     }
 
     // MARK: 账单

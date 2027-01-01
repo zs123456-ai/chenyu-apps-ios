@@ -11,6 +11,12 @@ struct TideTransaction: Identifiable, Codable, Equatable {
     var date: Date
 }
 
+struct CategoryTotal: Identifiable {
+    var id: String { name }
+    let name: String
+    let total: Double
+}
+
 final class TideStore: ObservableObject {
     static let categories = ["餐饮", "交通", "日用", "娱乐", "其他"]
 
@@ -67,6 +73,19 @@ final class TideStore: ObservableObject {
 
     var monthTotal: Double {
         monthTransactions.reduce(0) { $0 + $1.amount }
+    }
+
+    /// 所选月份按分类汇总，金额从大到小
+    var categoryBreakdown: [CategoryTotal] {
+        var totals: [String: Double] = [:]
+        for item in monthTransactions {
+            totals[item.category, default: 0] += item.amount
+        }
+        return TideStore.categories.compactMap { name in
+            guard let total = totals[name], total > 0 else { return nil }
+            return CategoryTotal(name: name, total: total)
+        }
+        .sorted { $0.total > $1.total }
     }
 
     var usedRatio: Double {

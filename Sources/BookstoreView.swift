@@ -3,6 +3,7 @@ import SwiftUI
 struct BookstoreView: View {
     @StateObject private var store = BookStore()
     @State private var category = BookStore.categories[0]
+    @State private var query = ""
     @State private var selecting: ShopBook?
     @State private var name = ""
     @State private var phone = ""
@@ -76,6 +77,16 @@ struct BookstoreView: View {
 
     // MARK: 书单
 
+    private var filtered: [ShopBook] {
+        let base = store.books(in: category)
+        let keyword = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !keyword.isEmpty else { return base }
+        return base.filter {
+            $0.title.localizedCaseInsensitiveContains(keyword)
+                || $0.author.localizedCaseInsensitiveContains(keyword)
+        }
+    }
+
     private var bookSection: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
@@ -84,10 +95,46 @@ struct BookstoreView: View {
                     .tracking(1.4)
                     .foregroundStyle(Brand.darkMuted)
                 Spacer()
-                Text("\(store.books(in: category).count) 本")
+                Text(query.isEmpty ? "\(filtered.count) 本" : "\(filtered.count) 本匹配")
                     .font(.mono(10.5))
                     .foregroundStyle(Brand.darkMuted)
             }
+
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(Brand.darkMuted)
+
+                TextField("搜书名或作者", text: $query)
+                    .font(.system(size: 14))
+                    .foregroundStyle(Brand.paper)
+                    .tint(Brand.paper)
+                    .autocorrectionDisabled()
+                    .textInputAutocapitalization(.never)
+                    .submitLabel(.search)
+
+                if !query.isEmpty {
+                    Button {
+                        query = ""
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.system(size: 14))
+                            .foregroundStyle(Brand.darkMuted)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("清除搜索")
+                }
+            }
+            .padding(.horizontal, 12)
+            .frame(height: 42)
+            .background(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(Brand.paper.opacity(0.06))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .stroke(Brand.paper.opacity(0.16), lineWidth: 1)
+            )
 
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
@@ -113,9 +160,18 @@ struct BookstoreView: View {
                 .padding(.vertical, 2)
             }
 
-            VStack(spacing: 0) {
-                ForEach(store.books(in: category)) { book in
-                    bookRow(book)
+            if filtered.isEmpty {
+                Text("没有匹配的书。\n换个关键词，或者切到「全部」。")
+                    .font(.system(size: 13.5))
+                    .multilineTextAlignment(.center)
+                    .foregroundStyle(Brand.darkMuted)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 28)
+            } else {
+                VStack(spacing: 0) {
+                    ForEach(filtered) { book in
+                        bookRow(book)
+                    }
                 }
             }
         }
@@ -207,6 +263,9 @@ struct BookstoreView: View {
                                 Text("\(reservation.pickup) · \(reservation.name)")
                                     .font(.mono(10))
                                     .foregroundStyle(Brand.darkMuted)
+                                Text("\(reservedOn(reservation.date)) 预留")
+                                    .font(.mono(9.5))
+                                    .foregroundStyle(Brand.darkMuted.opacity(0.75))
                             }
                             Spacer(minLength: 8)
                             Text(reservation.code)
@@ -338,6 +397,12 @@ struct BookstoreView: View {
         name = ""
         phone = ""
         confirmation = "取书码 \(code)，\(pickup)。到店报手机号即可。"
+    }
+
+    private func reservedOn(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "M 月 d 日 HH:mm"
+        return formatter.string(from: date)
     }
 
     private func cover(_ index: Int) -> Color {
