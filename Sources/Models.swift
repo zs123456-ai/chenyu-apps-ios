@@ -186,6 +186,12 @@ struct AlbumGroup: Identifiable {
     let photos: [AlbumPhoto]
 }
 
+struct AlbumDayGroup: Identifiable {
+    var id: Date { day }
+    let day: Date
+    let photos: [AlbumPhoto]
+}
+
 final class AlbumStore: ObservableObject {
     @Published private(set) var photos: [AlbumPhoto] = []
 
@@ -214,6 +220,21 @@ final class AlbumStore: ObservableObject {
             grouped[photo.place, default: []].append(photo)
         }
         return order.map { AlbumGroup(name: $0, photos: grouped[$0] ?? []) }
+    }
+
+    /// 时间视图按天分组，最近的日期在前
+    var dayGroups: [AlbumDayGroup] {
+        let calendar = Calendar.current
+        var order: [Date] = []
+        var grouped: [Date: [AlbumPhoto]] = [:]
+        for photo in sortedPhotos {
+            let day = calendar.startOfDay(for: photo.date)
+            if grouped[day] == nil {
+                order.append(day)
+            }
+            grouped[day, default: []].append(photo)
+        }
+        return order.map { AlbumDayGroup(day: $0, photos: grouped[$0] ?? []) }
     }
 
     /// 从系统相册选中的图片写入沙盒，返回是否成功

@@ -149,9 +149,25 @@ struct AlbumView: View {
     @ViewBuilder
     private var content: some View {
         if mode == 0 {
-            LazyVGrid(columns: columns, spacing: 6) {
-                ForEach(store.sortedPhotos) { photo in
-                    tile(photo)
+            VStack(alignment: .leading, spacing: 18) {
+                ForEach(store.dayGroups) { group in
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack {
+                            Text(dayLabel(group.day))
+                                .font(.mono(10))
+                                .tracking(1.2)
+                                .foregroundStyle(Brand.muted)
+                            Spacer()
+                            Text("\(group.photos.count) 张")
+                                .font(.mono(10))
+                                .foregroundStyle(Brand.muted)
+                        }
+                        LazyVGrid(columns: columns, spacing: 6) {
+                            ForEach(group.photos) { photo in
+                                tile(photo)
+                            }
+                        }
+                    }
                 }
             }
         } else {
@@ -233,6 +249,10 @@ struct AlbumView: View {
                 }
                 Spacer()
                 VStack(spacing: 8) {
+                    HStack(spacing: 8) {
+                        RoundButton(title: "‹", filled: false) { step(-1) }
+                        RoundButton(title: "›", filled: false) { step(1) }
+                    }
                     RoundButton(title: "改地点", filled: false) {
                         placeInput = photo.place == "新照片" ? "" : photo.place
                         editingPhoto = photo
@@ -432,6 +452,23 @@ struct AlbumView: View {
     }
 
     // MARK: 工具
+
+    private func step(_ delta: Int) {
+        guard let current = selected,
+              let index = store.sortedPhotos.firstIndex(of: current) else { return }
+        let target = index + delta
+        guard store.sortedPhotos.indices.contains(target) else { return }
+        selected = store.sortedPhotos[target]
+    }
+
+    private func dayLabel(_ day: Date) -> String {
+        let calendar = Calendar.current
+        if calendar.isDateInToday(day) { return "今天" }
+        if calendar.isDateInYesterday(day) { return "昨天" }
+        let formatter = DateFormatter()
+        formatter.dateFormat = "M 月 d 日"
+        return formatter.string(from: day)
+    }
 
     private func toneColors(_ index: Int) -> [Color] {
         let pairs: [[Color]] = [
