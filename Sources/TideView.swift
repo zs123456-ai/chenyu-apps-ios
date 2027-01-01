@@ -24,7 +24,7 @@ struct TideView: View {
             }
             .padding(18)
         }
-        .background(Brand.paper.ignoresSafeArea())
+        .background(GlassBackdrop())
         .navigationTitle("潮汐")
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(Brand.paper, for: .navigationBar)

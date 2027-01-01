@@ -28,7 +28,7 @@ struct AlbumView: View {
             }
             .padding(18)
         }
-        .background(Brand.paper.ignoresSafeArea())
+        .background(GlassBackdrop())
         .navigationTitle("拾光")
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(Brand.paper, for: .navigationBar)

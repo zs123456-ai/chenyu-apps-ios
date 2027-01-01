@@ -34,8 +34,31 @@ func money(_ value: Double, decimals: Bool = true) -> String {
     return (value < 0 ? "−¥" : "¥") + text
 }
 
-struct SectionLabel: View {
-    private let text: String
+/// 玻璃需要背景有颜色可折射：纸色底 + 两块极淡的光晕
+struct GlassBackdrop: View {
+    var body: some View {
+        ZStack {
+            Brand.paper
+
+            RadialGradient(
+                colors: [Brand.accent.opacity(0.12), .clear],
+                center: .topTrailing,
+                startRadius: 20,
+                endRadius: 460
+            )
+
+            RadialGradient(
+                colors: [Color(red: 0.29, green: 0.42, blue: 0.34).opacity(0.10), .clear],
+                center: .bottomLeading,
+                startRadius: 20,
+                endRadius: 420
+            )
+        }
+        .ignoresSafeArea()
+    }
+}
+
+struct SectionLabel: View {    private let text: String
 
     init(_ text: String) {
         self.text = text
@@ -60,12 +83,20 @@ struct CardBox<Content: View>: View {
         content
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Brand.card)
+            .background {
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .fill(.ultraThinMaterial)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 18, style: .continuous)
+                            .fill(Brand.card.opacity(0.34))
+                    )
+            }
             .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .stroke(Brand.rule, lineWidth: 1)
+                    .stroke(Color.white.opacity(0.66), lineWidth: 1)
             )
+            .shadow(color: Brand.ink.opacity(0.09), radius: 16, x: 0, y: 9)
     }
 }
 
@@ -89,11 +120,17 @@ struct ChipButton: View {
             .padding(.horizontal, 14)
             .padding(.vertical, 8)
             .foregroundStyle(isOn ? Brand.paper : Brand.ink2)
-            .background(
-                Capsule().fill(isOn ? Brand.ink : Color.clear)
-            )
+            .background {
+                if isOn {
+                    Capsule().fill(Brand.ink)
+                } else {
+                    Capsule()
+                        .fill(.ultraThinMaterial)
+                        .overlay(Capsule().fill(Brand.card.opacity(0.3)))
+                }
+            }
             .overlay(
-                Capsule().stroke(isOn ? Brand.ink : Brand.rule, lineWidth: 1)
+                Capsule().stroke(isOn ? Brand.ink : Color.white.opacity(0.7), lineWidth: 1)
             )
         }
         .buttonStyle(.plain)
@@ -112,12 +149,19 @@ struct RoundButton: View {
                 .frame(maxWidth: .infinity)
                 .frame(height: 46)
                 .foregroundStyle(filled ? Brand.paper : Brand.ink)
-                .background(
-                    Capsule().fill(filled ? Brand.ink : Color.clear)
-                )
+                .background {
+                    if filled {
+                        Capsule().fill(Brand.ink)
+                    } else {
+                        Capsule()
+                            .fill(.ultraThinMaterial)
+                            .overlay(Capsule().fill(Brand.card.opacity(0.32)))
+                    }
+                }
                 .overlay(
-                    Capsule().stroke(filled ? Brand.ink : Brand.rule, lineWidth: 1)
+                    Capsule().stroke(filled ? Color.white.opacity(0.16) : Color.white.opacity(0.72), lineWidth: 1)
                 )
+                .shadow(color: filled ? Brand.ink.opacity(0.18) : Brand.ink.opacity(0.06), radius: 10, x: 0, y: 6)
         }
         .buttonStyle(.plain)
     }
@@ -143,13 +187,17 @@ struct FieldBox<Content: View>: View {
                 .padding(.horizontal, 14)
                 .frame(height: 46)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(
+                .background {
                     RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .fill(Brand.paper)
-                )
+                        .fill(.ultraThinMaterial)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .fill(Brand.paper.opacity(0.36))
+                        )
+                }
                 .overlay(
                     RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .stroke(Brand.rule, lineWidth: 1)
+                        .stroke(Color.white.opacity(0.7), lineWidth: 1)
                 )
         }
     }

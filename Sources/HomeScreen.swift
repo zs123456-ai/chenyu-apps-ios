@@ -27,7 +27,7 @@ enum AppKind {
 struct HomeScreen: View {
     var body: some View {
         ZStack {
-            Brand.paper.ignoresSafeArea()
+            GlassBackdrop()
 
             VStack(alignment: .leading, spacing: 0) {
                 VStack(alignment: .leading, spacing: 6) {
