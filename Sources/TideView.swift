@@ -7,6 +7,8 @@ struct TideView: View {
     @State private var category = TideStore.categories[0]
     @State private var budgetPrompt = false
     @State private var budgetInput = ""
+    @State private var depositPrompt = false
+    @State private var depositInput = "500"
     @FocusState private var amountFocused: Bool
 
     var body: some View {
@@ -47,40 +49,68 @@ struct TideView: View {
     private var summary: some View {
         CardBox {
             VStack(alignment: .leading, spacing: 0) {
-                Text("本月支出")
-                    .font(.mono(10.5))
-                    .tracking(1.4)
-                    .foregroundStyle(Brand.muted)
+                HStack(spacing: 8) {
+                    Text(store.monthTitle)
+                        .font(.mono(10.5))
+                        .tracking(1.4)
+                        .foregroundStyle(Brand.muted)
+
+                    Spacer()
+
+                    monthStep("chevron.left", enabled: true) { store.stepMonth(-1) }
+                    monthStep("chevron.right", enabled: !store.isCurrentMonth) { store.stepMonth(1) }
+                }
 
                 Text(money(store.monthTotal))
                     .font(.serif(42))
                     .foregroundStyle(Brand.ink)
                     .padding(.top, 2)
 
-                Button {
-                    budgetInput = String(Int(store.budget))
-                    budgetPrompt = true
-                } label: {
-                    HStack(spacing: 5) {
-                        Text("预算 \(money(store.budget, decimals: false)) · 已用 \(Int((store.usedRatio * 100).rounded()))% · 剩余 \(money(max(0, store.budget - store.monthTotal), decimals: false))")
-                            .font(.mono(11))
-                            .foregroundStyle(Brand.muted)
-                        Image(systemName: "pencil")
-                            .font(.system(size: 9, weight: .semibold))
-                            .foregroundStyle(Brand.muted)
+                if store.isCurrentMonth {
+                    Button {
+                        budgetInput = String(Int(store.budget))
+                        budgetPrompt = true
+                    } label: {
+                        HStack(spacing: 5) {
+                            Text("预算 \(money(store.budget, decimals: false)) · 已用 \(Int((store.usedRatio * 100).rounded()))% · 剩余 \(money(max(0, store.budget - store.monthTotal), decimals: false))")
+                                .font(.mono(11))
+                                .foregroundStyle(Brand.muted)
+                            Image(systemName: "pencil")
+                                .font(.system(size: 9, weight: .semibold))
+                                .foregroundStyle(Brand.muted)
+                        }
                     }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("修改月度预算")
+                    .padding(.top, 6)
+
+                    budgetBar
+                        .padding(.top, 16)
+
+                    weekChart
+                        .padding(.top, 18)
+                } else {
+                    Text("共 \(store.monthTransactions.count) 笔")
+                        .font(.mono(11))
+                        .foregroundStyle(Brand.muted)
+                        .padding(.top, 6)
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("修改月度预算")
-                .padding(.top, 6)
-
-                budgetBar
-                    .padding(.top, 16)
-
-                weekChart
-                    .padding(.top, 18)
             }
         }
+    }
+
+    private func monthStep(_ icon: String, enabled: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: icon)
+                .font(.system(size: 10, weight: .bold))
+                .foregroundStyle(enabled ? Brand.ink2 : Brand.muted.opacity(0.45))
+                .frame(width: 26, height: 26)
+                .background(Circle().fill(Brand.card))
+                .overlay(Circle().stroke(Brand.rule, lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+        .disabled(!enabled)
+        .accessibilityLabel(icon == "chevron.left" ? "上一个月" : "下一个月")
     }
 
     private var budgetBar: some View {
@@ -195,6 +225,7 @@ struct TideView: View {
             category: category,
             note: note.trimmingCharacters(in: .whitespacesAndNewlines)
         )
+        store.showCurrentMonth()
         amountText = ""
         note = ""
         amountFocused = false
@@ -213,7 +244,7 @@ struct TideView: View {
             }
 
             if store.monthTransactions.isEmpty {
-                Text("这个月还没有记账。\n上面输入金额，十秒就能记下第一笔。")
+                Text(ledgerEmptyText)
                     .font(.system(size: 13.5))
                     .multilineTextAlignment(.center)
                     .foregroundStyle(Brand.muted)
@@ -301,18 +332,40 @@ struct TideView: View {
                     }
                     .frame(width: 92, height: 92)
 
-                    VStack(alignment: .leading, spacing: 8) {
+                    VStack(alignment: .leading, spacing: 7) {
                         Text("已存 \(money(store.goalSaved, decimals: false)) / 目标 \(money(store.goalTarget, decimals: false))")
                             .font(.mono(10.5))
                             .foregroundStyle(Brand.muted)
-                        RoundButton(title: "存入 500", filled: false) {
-                            store.deposit()
+
+                        Text("还差 \(money(max(0, store.goalTarget - store.goalSaved), decimals: false))")
+                            .font(.mono(10.5))
+                            .foregroundStyle(Brand.muted)
+
+                        RoundButton(title: "存入一笔", filled: false) {
+                            depositInput = "500"
+                            depositPrompt = true
                         }
                         .frame(width: 124)
                     }
 
                     Spacer(minLength: 0)
                 }
+            }
+            .alert("存入金额", isPresented: $depositPrompt) {
+                TextField("例如 500", text: $depositInput)
+                    .keyboardType(.numberPad)
+                Button("取消", role: .cancel) {}
+                Button("存入") {
+                    let cleaned = depositInput
+                        .replacingOccurrences(of: ",", with: "")
+                        .replacingOccurrences(of: "¥", with: "")
+                        .trimmingCharacters(in: .whitespaces)
+                    if let value = Double(cleaned), value > 0 {
+                        store.deposit(value)
+                    }
+                }
+            } message: {
+                Text("超过目标的部分会被截断到目标金额。")
             }
         }
     }
@@ -344,5 +397,11 @@ struct TideView: View {
         let formatter = DateFormatter()
         formatter.dateFormat = "M 月 d 日"
         return "今天 · " + formatter.string(from: Date())
+    }
+
+    private var ledgerEmptyText: String {
+        store.isCurrentMonth
+            ? "这个月还没有记账。\n上面输入金额，十秒就能记下第一笔。"
+            : "\(store.monthTitle) 没有记账记录。"
     }
 }

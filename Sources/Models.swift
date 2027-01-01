@@ -20,6 +20,8 @@ final class TideStore: ObservableObject {
     @Published private(set) var transactions: [TideTransaction] = []
     @Published private(set) var goalSaved: Double = 9600
     @Published private(set) var budget: Double = 6000
+    /// 0 表示本月，1 表示上个月，依次往前
+    @Published private(set) var monthOffset: Int = 0
 
     private let storageKey = "chenyu.tide.v1"
 
@@ -33,10 +35,33 @@ final class TideStore: ObservableObject {
         load()
     }
 
+    private var calendar: Calendar { Calendar.current }
+
+    var selectedMonth: Date {
+        calendar.date(byAdding: .month, value: -monthOffset, to: Date()) ?? Date()
+    }
+
+    var monthTitle: String {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyy 年 M 月"
+        return formatter.string(from: selectedMonth)
+    }
+
+    var isCurrentMonth: Bool { monthOffset == 0 }
+
+    func stepMonth(_ delta: Int) {
+        let next = monthOffset + delta
+        guard next >= 0, next <= 24 else { return }
+        monthOffset = next
+    }
+
+    func showCurrentMonth() {
+        monthOffset = 0
+    }
+
     var monthTransactions: [TideTransaction] {
-        let calendar = Calendar.current
-        return transactions
-            .filter { calendar.isDate($0.date, equalTo: Date(), toGranularity: .month) }
+        transactions
+            .filter { calendar.isDate($0.date, equalTo: selectedMonth, toGranularity: .month) }
             .sorted { $0.date > $1.date }
     }
 
