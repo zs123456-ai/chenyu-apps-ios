@@ -5,6 +5,8 @@ struct TideView: View {
     @State private var amountText = ""
     @State private var note = ""
     @State private var category = TideStore.categories[0]
+    @State private var budgetPrompt = false
+    @State private var budgetInput = ""
     @FocusState private var amountFocused: Bool
 
     var body: some View {
@@ -22,6 +24,22 @@ struct TideView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(Brand.paper, for: .navigationBar)
         .scrollDismissesKeyboard(.interactively)
+        .alert("月度预算", isPresented: $budgetPrompt) {
+            TextField("例如 6000", text: $budgetInput)
+                .keyboardType(.numberPad)
+            Button("取消", role: .cancel) {}
+            Button("保存") {
+                let cleaned = budgetInput
+                    .replacingOccurrences(of: ",", with: "")
+                    .replacingOccurrences(of: "¥", with: "")
+                    .trimmingCharacters(in: .whitespaces)
+                if let value = Double(cleaned), value > 0 {
+                    store.setBudget(value)
+                }
+            }
+        } message: {
+            Text("预算只影响进度条与「剩余」的算法，不会改动已记录的账目。")
+        }
     }
 
     // MARK: 本月概览
@@ -39,10 +57,22 @@ struct TideView: View {
                     .foregroundStyle(Brand.ink)
                     .padding(.top, 2)
 
-                Text("预算 \(money(store.budget, decimals: false)) · 已用 \(Int((store.usedRatio * 100).rounded()))% · 剩余 \(money(max(0, store.budget - store.monthTotal), decimals: false))")
-                    .font(.mono(11))
-                    .foregroundStyle(Brand.muted)
-                    .padding(.top, 6)
+                Button {
+                    budgetInput = String(Int(store.budget))
+                    budgetPrompt = true
+                } label: {
+                    HStack(spacing: 5) {
+                        Text("预算 \(money(store.budget, decimals: false)) · 已用 \(Int((store.usedRatio * 100).rounded()))% · 剩余 \(money(max(0, store.budget - store.monthTotal), decimals: false))")
+                            .font(.mono(11))
+                            .foregroundStyle(Brand.muted)
+                        Image(systemName: "pencil")
+                            .font(.system(size: 9, weight: .semibold))
+                            .foregroundStyle(Brand.muted)
+                    }
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("修改月度预算")
+                .padding(.top, 6)
 
                 budgetBar
                     .padding(.top, 16)

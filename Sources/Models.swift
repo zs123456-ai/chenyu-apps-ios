@@ -14,18 +14,19 @@ struct TideTransaction: Identifiable, Codable, Equatable {
 final class TideStore: ObservableObject {
     static let categories = ["餐饮", "交通", "日用", "娱乐", "其他"]
 
-    let budget: Double = 6000
     let goalTarget: Double = 32000
     let goalMonthly: Double = 1500
 
     @Published private(set) var transactions: [TideTransaction] = []
     @Published private(set) var goalSaved: Double = 9600
+    @Published private(set) var budget: Double = 6000
 
     private let storageKey = "chenyu.tide.v1"
 
     private struct Payload: Codable {
         var transactions: [TideTransaction]
         var goalSaved: Double
+        var budget: Double?
     }
 
     init() {
@@ -78,6 +79,12 @@ final class TideStore: ObservableObject {
         persist()
     }
 
+    func setBudget(_ value: Double) {
+        guard value > 0 else { return }
+        budget = (value * 100).rounded() / 100
+        persist()
+    }
+
     private func load() {
         guard let data = UserDefaults.standard.data(forKey: storageKey),
               let payload = try? JSONDecoder().decode(Payload.self, from: data) else {
@@ -86,6 +93,7 @@ final class TideStore: ObservableObject {
         }
         transactions = payload.transactions
         goalSaved = payload.goalSaved
+        budget = payload.budget ?? 6000
     }
 
     private func seed() {
@@ -108,7 +116,7 @@ final class TideStore: ObservableObject {
     }
 
     private func persist() {
-        let payload = Payload(transactions: transactions, goalSaved: goalSaved)
+        let payload = Payload(transactions: transactions, goalSaved: goalSaved, budget: budget)
         if let data = try? JSONEncoder().encode(payload) {
             UserDefaults.standard.set(data, forKey: storageKey)
         }
@@ -233,6 +241,14 @@ final class AlbumStore: ObservableObject {
     func markSynced(_ photo: AlbumPhoto) {
         guard let index = photos.firstIndex(where: { $0.id == photo.id }) else { return }
         photos[index].synced = true
+        persist()
+    }
+
+    /// 修改照片地点，把导入时默认的「新照片」改成真实地点
+    func updatePlace(_ photo: AlbumPhoto, place: String) {
+        guard let index = photos.firstIndex(where: { $0.id == photo.id }) else { return }
+        let trimmed = place.trimmingCharacters(in: .whitespacesAndNewlines)
+        photos[index].place = trimmed.isEmpty ? "未分类" : trimmed
         persist()
     }
 

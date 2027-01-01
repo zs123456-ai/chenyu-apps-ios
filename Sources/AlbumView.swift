@@ -11,6 +11,9 @@ struct AlbumView: View {
     @AppStorage("chenyu.album.code") private var albumCode: String = ""
     @State private var codePrompt = false
     @State private var codeInput = ""
+    @State private var placePrompt = false
+    @State private var placeInput = ""
+    @State private var editingPhoto: AlbumPhoto?
     @State private var syncNote = ""
 
     private let columns = Array(repeating: GridItem(.flexible(), spacing: 6), count: 3)
@@ -229,9 +232,16 @@ struct AlbumView: View {
                         .foregroundStyle(Brand.muted)
                 }
                 Spacer()
-                RoundButton(title: "删除这张", filled: false) {
-                    store.remove(photo)
-                    selected = nil
+                VStack(spacing: 8) {
+                    RoundButton(title: "改地点", filled: false) {
+                        placeInput = photo.place == "新照片" ? "" : photo.place
+                        editingPhoto = photo
+                        placePrompt = true
+                    }
+                    RoundButton(title: "删除这张", filled: false) {
+                        store.remove(photo)
+                        selected = nil
+                    }
                 }
                 .frame(width: 120)
             }
@@ -241,6 +251,18 @@ struct AlbumView: View {
         .padding(20)
         .background(Brand.paper.ignoresSafeArea())
         .presentationDetents([.medium, .large])
+        .alert("照片地点", isPresented: $placePrompt) {
+            TextField("例如：外婆家", text: $placeInput)
+            Button("取消", role: .cancel) {}
+            Button("保存") {
+                if let target = editingPhoto {
+                    store.updatePlace(target, place: placeInput)
+                }
+                selected = nil
+            }
+        } message: {
+            Text("地点用于「按地点」分组，留空会归到「未分类」。")
+        }
     }
 
     // MARK: 导入
